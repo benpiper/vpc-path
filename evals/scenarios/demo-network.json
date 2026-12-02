@@ -1,0 +1,135 @@
+{
+  "name": "retail-sandbox",
+  "comment": "Synthetic shop network with four deliberate breakages: a missing port on an SG, a blocked ephemeral return path, an unpeered VPC, and a private address routed to the internet gateway.",
+  "vpcs": [
+    {
+      "id": "vpc-edge",
+      "cidr": "10.0.0.0/16",
+      "subnets": [
+        {"id": "subnet-edge-a", "cidr": "10.0.4.0/24", "route_table": "rtb-edge", "nacl": "acl-edge"}
+      ]
+    },
+    {
+      "id": "vpc-app",
+      "cidr": "10.5.0.0/16",
+      "subnets": [
+        {"id": "subnet-app-a", "cidr": "10.5.1.0/24", "route_table": "rtb-app", "nacl": "acl-app"},
+        {"id": "subnet-app-b", "cidr": "10.5.2.0/24", "route_table": "rtb-app-b", "nacl": "acl-app-b"}
+      ]
+    },
+    {
+      "id": "vpc-data",
+      "cidr": "10.7.0.0/16",
+      "subnets": [
+        {"id": "subnet-data-a", "cidr": "10.7.1.0/24", "route_table": "rtb-data", "nacl": "acl-data"}
+      ]
+    }
+  ],
+  "enis": [
+    {"id": "eni-web", "vpc": "vpc-edge", "subnet": "subnet-edge-a", "private_ip": "10.0.4.12", "security_groups": ["sg-web"]},
+    {"id": "eni-api", "vpc": "vpc-app", "subnet": "subnet-app-a", "private_ip": "10.5.1.20", "security_groups": ["sg-api"]},
+    {"id": "eni-batch", "vpc": "vpc-app", "subnet": "subnet-app-b", "private_ip": "10.5.2.30", "security_groups": ["sg-batch"]}
+  ],
+  "security_groups": [
+    {
+      "id": "sg-web", "name": "edge-web",
+      "ingress": [
+        {"from": 443, "to": 443, "protocol": "tcp", "cidr": "10.5.0.0/16", "description": "app tier callbacks"}
+      ],
+      "egress": [
+        {"from": 0, "to": 65535, "protocol": "all", "cidr": "0.0.0.0/0", "description": "default allow all"}
+      ]
+    },
+    {
+      "id": "sg-api", "name": "app-api",
+      "ingress": [
+        {"from": 443, "to": 443, "protocol": "tcp", "cidr": "10.0.0.0/16", "description": "https from edge"}
+      ],
+      "egress": [
+        {"from": 0, "to": 65535, "protocol": "all", "cidr": "0.0.0.0/0", "description": "default allow all"}
+      ]
+    },
+    {
+      "id": "sg-batch", "name": "app-batch",
+      "ingress": [
+        {"from": 443, "to": 443, "protocol": "tcp", "cidr": "10.0.0.0/16", "description": "https from edge"}
+      ],
+      "egress": [
+        {"from": 0, "to": 65535, "protocol": "all", "cidr": "0.0.0.0/0", "description": "default allow all"}
+      ]
+    }
+  ],
+  "network_acls": [
+    {
+      "id": "acl-edge",
+      "ingress": [
+        {"rule": 100, "action": "allow", "cidr": "10.0.0.0/8", "ports": {"from": 1024, "to": 65535}, "protocol": "tcp", "description": "return traffic"}
+      ],
+      "egress": [
+        {"rule": 100, "action": "allow", "cidr": "0.0.0.0/0", "ports": {"from": 0, "to": 65535}, "protocol": "all", "description": "all outbound"}
+      ]
+    },
+    {
+      "id": "acl-app",
+      "ingress": [
+        {"rule": 100, "action": "allow", "cidr": "10.0.0.0/8", "ports": {"from": 443, "to": 443}, "protocol": "tcp", "description": "https in"},
+        {"rule": 110, "action": "allow", "cidr": "10.0.0.0/8", "ports": {"from": 1024, "to": 65535}, "protocol": "tcp", "description": "return traffic"}
+      ],
+      "egress": [
+        {"rule": 100, "action": "allow", "cidr": "0.0.0.0/0", "ports": {"from": 0, "to": 65535}, "protocol": "all", "description": "all outbound"}
+      ]
+    },
+    {
+      "id": "acl-app-b",
+      "ingress": [
+        {"rule": 100, "action": "allow", "cidr": "10.0.0.0/8", "ports": {"from": 443, "to": 443}, "protocol": "tcp", "description": "https in"}
+      ],
+      "egress": [
+        {"rule": 100, "action": "allow", "cidr": "10.0.0.0/8", "ports": {"from": 443, "to": 443}, "protocol": "tcp", "description": "outbound https only, no ephemeral window"}
+      ]
+    },
+    {
+      "id": "acl-data",
+      "ingress": [
+        {"rule": 100, "action": "allow", "cidr": "10.0.0.0/8", "ports": {"from": 0, "to": 65535}, "protocol": "all", "description": "internal only"}
+      ],
+      "egress": [
+        {"rule": 100, "action": "allow", "cidr": "10.0.0.0/8", "ports": {"from": 0, "to": 65535}, "protocol": "all", "description": "internal only"}
+      ]
+    }
+  ],
+  "route_tables": [
+    {
+      "id": "rtb-edge",
+      "routes": [
+        {"destination": "10.0.0.0/16", "target": "local"},
+        {"destination": "10.5.0.0/16", "target": "pcx-edge-app"},
+        {"destination": "0.0.0.0/0", "target": "igw-edge"}
+      ]
+    },
+    {
+      "id": "rtb-app",
+      "routes": [
+        {"destination": "10.5.0.0/16", "target": "local"},
+        {"destination": "10.0.0.0/16", "target": "pcx-edge-app"}
+      ]
+    },
+    {
+      "id": "rtb-app-b",
+      "routes": [
+        {"destination": "10.5.0.0/16", "target": "local"},
+        {"destination": "10.0.0.0/16", "target": "pcx-edge-app"}
+      ]
+    },
+    {
+      "id": "rtb-data",
+      "routes": [
+        {"destination": "10.7.0.0/16", "target": "local"}
+      ]
+    }
+  ],
+  "peerings": [
+    {"id": "pcx-edge-app", "vpc_a": "vpc-edge", "vpc_b": "vpc-app"}
+  ],
+  "internet_gateways": ["igw-edge"]
+}
